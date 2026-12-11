@@ -67,9 +67,11 @@ jobs:
           ping: ${{ vars.K8S_API_HOST }}
 
       - name: ArgoCD responde pelo gateway
+        shell: bash
         run: |
           echo "$GATEWAY_IP $ARGOCD_SERVER" | sudo tee -a /etc/hosts >/dev/null
-          curl -fsS --max-time 20 "https://${ARGOCD_SERVER}/api/version" | jq -r '"ArgoCD \(.Version)"'
+          # shell: bash liga pipefail: se o curl falhar, o passo falha (antes o jq mascarava o erro)
+          curl -fsS --max-time 20 "https://${ARGOCD_SERVER}/api/version" | jq -er '"ArgoCD \(.Version)"'
 
       - name: Abrir issue se falhou
         if: failure()
