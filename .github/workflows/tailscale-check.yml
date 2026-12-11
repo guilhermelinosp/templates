@@ -1,8 +1,8 @@
 name: tailscale-check
 
 # Toda segunda: confirma que o CD ainda entra no tailnet e alcanca o ArgoCD pelo gateway.
-# A auth key do Tailscale vence em ate 90 dias; se ela vencer (ou a rota quebrar), abre uma issue em vez de o deploy falhar sem aviso.
-# Opcional: variable TS_AUTHKEY_EXPIRES (AAAA-MM-DD) avisa 14 dias antes. O check semanal pega o vencimento mesmo sem ela.
+# Com identidade federada (OIDC) nao ha credencial que vence. Se o cluster estiver desligado, o ping ao gateway falha
+# de proposito: a issue avisa e fecha sozinha quando o check voltar a passar. Auth key (legado) vence em ate 90 dias.
 on:
   schedule:
     - cron: "23 9 * * 1"
@@ -40,7 +40,7 @@ jobs:
 
       - name: Tailscale (identidade federada, sem vencimento)
         if: vars.TS_CLIENT_ID != '' && vars.TS_AUDIENCE != ''
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
@@ -50,7 +50,7 @@ jobs:
 
       - name: Tailscale (OAuth client, sem vencimento)
         if: vars.TS_CLIENT_ID != '' && vars.TS_AUDIENCE == '' && env.HAS_OAUTH_SECRET == 'true'
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -60,7 +60,7 @@ jobs:
 
       - name: Tailscale (auth key)
         if: vars.TS_CLIENT_ID == '' || (vars.TS_AUDIENCE == '' && env.HAS_OAUTH_SECRET != 'true')
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
           use-cache: "true"
@@ -79,6 +79,17 @@ jobs:
         run: |
           title="Tailscale check falhou: o CD pode estar sem acesso ao cluster"
           existing="$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
-          body="O check semanal nao conseguiu entrar no tailnet ou alcancar o ArgoCD.\n\nCausa mais provavel: a auth key do Tailscale venceu (limite de 90 dias). Gere outra (Reusable, Ephemeral, sem tags) e atualize o secret TS_AUTHKEY, ou configure a identidade federada (infrastructure/README.md) para nunca vencer.\n\nRun: ${RUN_URL}"
+          body="O check semanal nao conseguiu entrar no tailnet ou alcancar o ArgoCD.\n\nCausas, da mais comum para a menos: (1) o cluster esta desligado ou sem Tailscale (o ping ao gateway nao responde); (2) a politica de acesso (ACL) ou a identidade federada mudou (confira o passo Tailscale do run); (3) o ArgoCD nao responde pelo gateway. Se usa o caminho legado de auth key, ela vence em ate 90 dias: gere outra e atualize o secret TS_AUTHKEY.\n\nEsta issue fecha sozinha quando o check voltar a passar.\n\nRun: ${RUN_URL}"
           if [ -n "$existing" ]; then gh issue comment "$existing" -R "$GITHUB_REPOSITORY" --body "$(printf '%b' "$body")"
           else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$(printf '%b' "$body")"; fi
+
+      - name: Fechar issue se voltou ao normal
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Tailscale check falhou: o CD pode estar sem acesso ao cluster"
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq ".[].number"); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "O check voltou a passar: $RUN_URL"
+          done
