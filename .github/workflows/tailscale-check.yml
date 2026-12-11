@@ -40,7 +40,7 @@ jobs:
 
       - name: Tailscale (identidade federada, sem vencimento)
         if: vars.TS_CLIENT_ID != '' && vars.TS_AUDIENCE != ''
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
@@ -50,7 +50,7 @@ jobs:
 
       - name: Tailscale (OAuth client, sem vencimento)
         if: vars.TS_CLIENT_ID != '' && vars.TS_AUDIENCE == '' && env.HAS_OAUTH_SECRET == 'true'
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -60,7 +60,7 @@ jobs:
 
       - name: Tailscale (auth key)
         if: vars.TS_CLIENT_ID == '' || (vars.TS_AUDIENCE == '' && env.HAS_OAUTH_SECRET != 'true')
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        uses: tailscale/github-action@v4
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
           use-cache: "true"
