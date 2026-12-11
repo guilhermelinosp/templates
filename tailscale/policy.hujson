@@ -23,11 +23,11 @@
             "dst": ["*"],
             "ip":  ["*"],
         },
-        // O runner de CI so alcanca a porta 443 do Gateway do cluster (VIP 192.168.1.254: ArgoCD, schema, alloy).
+        // O runner de CI so alcanca a porta 443 do Gateway do cluster (VIP 192.168.1.254): 443 = HTTPRoutes (ArgoCD, schema, alloy); 6379 = TCPRoute do Redis (senha em secret).
         {
             "src": ["tag:github"],
             "dst": ["192.168.1.254"],
-            "ip":  ["tcp:443"],
+            "ip":  ["tcp:443", "tcp:6379"],
         },
     ],
 
@@ -35,8 +35,8 @@
     "tests": [
         {
             "src":    "tag:github",
-            "accept": ["192.168.1.254:443"],
-            "deny":   ["192.168.1.254:80", "192.168.1.254:5432", "192.168.1.254:6379", "192.168.1.2:22", "192.168.1.2:6443"],
+            "accept": ["192.168.1.254:443", "192.168.1.254:6379"],
+            "deny":   ["192.168.1.254:80", "192.168.1.254:5432", "192.168.1.254:5433", "192.168.1.254:9000", "192.168.1.2:22", "192.168.1.2:6443"],
         },
     ],
 }
