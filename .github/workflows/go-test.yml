@@ -3,6 +3,9 @@ name: go-test
 # Go test with race detector and shuffle
 # Inputs: go-version (default: stable) XOR go-version-file (file wins when set),
 #         working-directory (default: .)
+# Secret (optional): DD_API_KEY. When set, tests run through gotestsum and the
+#         JUnit report is sent to Datadog Test Optimization (datadog-ci).
+#         Without it the job behaves exactly as before.
 
 on:
   workflow_call:
@@ -19,6 +22,13 @@ on:
         required: false
         default: "."
         type: string
+      datadog-site:
+        required: false
+        default: "us5.datadoghq.com"
+        type: string
+    secrets:
+      DD_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -26,6 +36,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      DD_API_KEY: ${{ secrets.DD_API_KEY }}
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -49,4 +61,23 @@ jobs:
           cache: true
 
       - name: Test
+        if: env.DD_API_KEY == ''
         run: go test -count=1 -race -shuffle=on ./...
+
+      - name: Test (with JUnit report)
+        if: env.DD_API_KEY != ''
+        run: |
+          go run gotest.tools/gotestsum@latest \
+            --junitfile "$RUNNER_TEMP/junit.xml" --format standard-verbose -- \
+            -count=1 -race -shuffle=on ./...
+
+      - name: Upload JUnit to Datadog
+        if: always() && env.DD_API_KEY != ''
+        continue-on-error: true
+        env:
+          DD_SITE: ${{ inputs.datadog-site }}
+          DD_ENV: ci
+        run: |
+          [ -f "$RUNNER_TEMP/junit.xml" ] || exit 0
+          npx --yes @datadog/datadog-ci junit upload \
+            --service "${GITHUB_REPOSITORY#*/}" "$RUNNER_TEMP/junit.xml"
