@@ -10,22 +10,24 @@
     "autoApprovers": {
         "routes": {
             "192.168.1.2/32":   ["autogroup:admin"],
+            "192.168.1.3/32":   ["autogroup:admin"],
             "192.168.1.254/32": ["autogroup:admin"],
         },
     },
 
-    "acls": [
+    // Grants (formato recomendado; "acls" e legado). Deny por padrao: cada grant e um accept.
+    "grants": [
         // Os seus dispositivos (com login de usuario) acessam tudo.
         {
-            "action": "accept",
-            "src":    ["autogroup:member"],
-            "dst":    ["*:*"],
+            "src": ["autogroup:member"],
+            "dst": ["*"],
+            "ip":  ["*"],
         },
         // O runner de CI so alcanca a porta 443 do gateway do cluster (ArgoCD).
         {
-            "action": "accept",
-            "src":    ["tag:github"],
-            "dst":    ["192.168.1.2:443"],
+            "src": ["tag:github"],
+            "dst": ["192.168.1.2"],
+            "ip":  ["tcp:443"],
         },
     ],
 
