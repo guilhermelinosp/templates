@@ -1,0 +1,60 @@
+name: tailscale-connectivity
+
+# Teste manual: o runner (tag:github) alcanca o que a politica do Tailscale promete?
+# Positivos: HTTPRoute do Alloy (443) e TCPRoute do Redis (6379). Negativos: Postgres (5432) e MinIO (9000) devem estar bloqueados.
+# Nao usa senha: o Redis responde +PONG ou -NOAUTH, e as duas respostas provam o caminho. Nada e gravado no Redis.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tailscale-connectivity
+  cancel-in-progress: false
+
+jobs:
+  connectivity:
+    name: Runner -> Gateway
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      GATEWAY_IP: ${{ vars.K8S_API_HOST }}
+    steps:
+      - name: Tailscale (identidade federada)
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ vars.TS_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:github
+          use-cache: "true"
+          ping: ${{ vars.K8S_API_HOST }}
+
+      - name: HTTPRoute do Alloy (443)
+        shell: bash
+        run: |
+          echo "$GATEWAY_IP alloy.hellnet.com.br" | sudo tee -a /etc/hosts >/dev/null
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST -H 'Content-Type: application/x-protobuf' https://alloy.hellnet.com.br/v1/metrics)
+          echo "Alloy /v1/metrics -> HTTP $code"
+          case "$code" in 2*) ;; *) echo "::error::Alloy nao respondeu 2xx"; exit 1;; esac
+
+      - name: TCPRoute do Redis (6379)
+        shell: bash
+        run: |
+          exec 3<>"/dev/tcp/${GATEWAY_IP}/6379"
+          printf 'PING\r\n' >&3
+          read -r -t 10 resp <&3 || true
+          exec 3>&-
+          echo "Redis respondeu: ${resp%$'\r'}"
+          case "$resp" in "+PONG"*|"-NOAUTH"*|"-ERR"*) ;; *) echo "::error::resposta inesperada do Redis"; exit 1;; esac
+
+      - name: Portas bloqueadas (Postgres 5432 e MinIO 9000)
+        shell: bash
+        run: |
+          rc=0
+          for p in 5432 9000; do
+            if timeout 6 bash -c "</dev/tcp/${GATEWAY_IP}/$p" 2>/dev/null; then echo "::error::porta $p ABERTA para o runner (deveria estar bloqueada)"; rc=1; else echo "porta $p bloqueada, como esperado"; fi
+          done
+          exit $rc
