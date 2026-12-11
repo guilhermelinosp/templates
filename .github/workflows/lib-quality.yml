@@ -58,6 +58,13 @@ on:
         required: false
         default: ubuntu-latest
         type: string
+      datadog-site:
+        required: false
+        default: "us5.datadoghq.com"
+        type: string
+    secrets:
+      DD_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -67,6 +74,8 @@ jobs:
     name: lib-quality / check
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    env:
+      DD_API_KEY: ${{ secrets.DD_API_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -105,7 +114,26 @@ jobs:
           bash -eo pipefail "$RUNNER_TEMP/extra-commands.sh"
 
       - name: Test with coverage (race)
+        if: env.DD_API_KEY == ''
         run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Test with coverage (race) + JUnit report
+        if: env.DD_API_KEY != ''
+        run: |
+          go run gotest.tools/gotestsum@latest \
+            --junitfile "$RUNNER_TEMP/junit.xml" --format standard-verbose -- \
+            -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Upload JUnit to Datadog
+        if: always() && env.DD_API_KEY != ''
+        continue-on-error: true
+        env:
+          DD_SITE: ${{ inputs.datadog-site }}
+          DD_ENV: ci
+        run: |
+          [ -f "$RUNNER_TEMP/junit.xml" ] || exit 0
+          npx --yes @datadog/datadog-ci junit upload \
+            --service "${GITHUB_REPOSITORY#*/}" "$RUNNER_TEMP/junit.xml"
 
       - name: Upload coverage artifact
         if: inputs.coverage-artifact == true
